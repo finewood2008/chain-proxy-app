@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+proxy.log
+state.json
+.DS_Store
+servers.json

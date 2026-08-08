@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>链式代理管理器</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; padding: 20px; min-height: 100vh; }
+h1 { font-size: 22px; margin-bottom: 20px; color: #7c83ff; }
+h2 { font-size: 16px; margin: 16px 0 10px; color: #aaa; }
+.card { background: #16213e; border-radius: 12px; padding: 20px; margin-bottom: 16px; border: 1px solid #2a2a4a; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.col { flex: 1; min-width: 200px; }
+label { display: block; font-size: 12px; color: #888; margin-bottom: 4px; }
+input, select { width: 100%; padding: 8px 12px; background: #0f3460; border: 1px solid #2a2a4a; border-radius: 8px; color: #e0e0e0; font-size: 14px; outline: none; }
+input:focus, select:focus { border-color: #7c83ff; }
+.btn { padding: 8px 20px; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; transition: all 0.2s; font-weight: 600; }
+.btn-primary { background: #7c83ff; color: #fff; }
+.btn-primary:hover { background: #6b72ef; }
+.btn-danger { background: #e94560; color: #fff; }
+.btn-danger:hover { background: #d63850; }
+.btn-success { background: #0f9b58; color: #fff; }
+.btn-success:hover { background: #0c8649; }
+.btn-sm { padding: 4px 12px; font-size: 12px; }
+.status-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #16213e; border-radius: 12px; margin-bottom: 16px; border: 1px solid #2a2a4a; }
+.status-dot { width: 12px; height: 12px; border-radius: 50%; }
+.status-dot.on { background: #0f9b58; box-shadow: 0 0 8px #0f9b58; }
+.status-dot.off { background: #555; }
+.ip-display { font-size: 28px; font-weight: 700; font-family: 'Courier New', monospace; }
+.ip-label { font-size: 12px; color: #888; }
+.flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gap { gap: 16px; }
+.mt { margin-top: 12px; }
+.mr { margin-right: auto; }
+.server-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #0f3460; border-radius: 8px; margin-bottom: 8px; }
+.server-item .name { font-weight: 600; }
+.server-item .info { font-size: 12px; color: #888; margin-left: auto; }
+.server-item .actions { display: flex; gap: 6px; }
+.hidden { display: none !important; }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+.badge-active { background: #0f9b58; color: #fff; }
+.badge-http { background: #7c83ff; color: #fff; }
+.badge-socks5 { background: #e94560; color: #fff; }
+.url-input { font-family: 'Courier New', monospace; font-size: 13px; }
+.hint { font-size: 11px; color: #666; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<h1>🔗 链式代理管理器</h1>
+
+<!-- 状态栏 -->
+<div class="status-bar">
+  <div id="statusDot" class="status-dot off"></div>
+  <div>
+    <div style="font-weight:600" id="statusText">未启动</div>
+    <div style="font-size:12px;color:#888" id="statusDetail"></div>
+  </div>
+  <div style="margin-left:auto;text-align:right">
+    <div class="ip-label">出口 IP</div>
+    <div class="ip-display" id="exitIp">—</div>
+  </div>
+  <div style="margin-left:16px">
+    <button class="btn btn-success" onclick="startProxy()" id="btnStart">▶ 启动</button>
+    <button class="btn btn-danger hidden" onclick="stopProxy()" id="btnStop">■ 停止</button>
+  </div>
+</div>
+
+<!-- 系统代理 -->
+<div class="card">
+  <h2>🖥 系统代理</h2>
+  <div class="sys-proxy flex gap">
+    <span style="font-size:13px">当前: <b id="sysProxyPort">7897</b></span>
+    <button class="btn btn-sm btn-primary" onclick="setSysProxy(11080)">切到美国代理</button>
+    <button class="btn btn-sm btn-primary" onclick="setSysProxy(7897)">切到 Clash</button>
+  </div>
+</div>
+
+<!-- 快速添加: 粘贴代理 URL -->
+<div class="card">
+  <h2>📋 快速添加（粘贴代理链接）</h2>
+  <input class="url-input" id="proxyUrl" placeholder="socks5h://user:pass@host:port  或  http://user:pass@host:port" style="width:100%">
+  <div class="hint">支持 socks5 / socks5h / http / https 协议。粘贴后自动解析。</div>
+  <div class="flex mt" style="justify-content:flex-end">
+    <button class="btn btn-sm btn-primary" onclick="addFromUrl()">解析并添加</button>
+  </div>
+</div>
+
+<!-- 代理服务器列表 -->
+<div class="card">
+  <div class="flex">
+    <h2 style="margin:0">📡 服务器列表</h2>
+    <span style="margin-left:auto">
+      <button class="btn btn-sm" onclick="addServer()">手动添加</button>
+    </span>
+  </div>
+  <div id="serverList" style="margin-top:12px"></div>
+</div>
+
+<!-- 编辑弹窗 -->
+<div id="editorCard" class="card hidden">
+  <h2 id="editorTitle">添加代理服务器</h2>
+  <div class="row gap mt">
+    <div class="col"><label>名称</label><input id="edName" placeholder="例如: 美国住宅代理"></div>
+    <div class="col"><label>类型</label><select id="edType"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></div>
+  </div>
+  <div class="row gap mt">
+    <div class="col"><label>主机 / 域名</label><input id="edHost" placeholder="e.y34.net 或 12.105.83.109"></div>
+    <div class="col"><label>端口</label><input id="edPort" type="number" placeholder="32058"></div>
+  </div>
+  <div class="row gap mt">
+    <div class="col"><label>用户名</label><input id="edUser" placeholder="用户名"></div>
+    <div class="col"><label>密码</label><input id="edPass" type="password" placeholder="密码"></div>
+  </div>
+  <div class="flex mt" style="justify-content:flex-end;gap:8px">
+    <button class="btn btn-sm" onclick="closeEditor()">取消</button>
+    <button class="btn btn-sm btn-primary" onclick="saveServer()">保存</button>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

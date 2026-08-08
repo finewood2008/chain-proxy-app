@@ -1,0 +1,10 @@
+[
+  {
+    "name": "US",
+    "type": "http",
+    "host": "e.y34.net",
+    "port": 32058,
+    "username": "your_username",
+    "password": "your_password"
+  }
+]

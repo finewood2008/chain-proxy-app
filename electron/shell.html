@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Centaur-superdoor</title>
+  <style>
+    :root { color-scheme: light; --line: #d7d8d5; --text: #262624; --muted: #6c6c68; --green: #1c7b53; --red: #b4232e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 88px; overflow: hidden; background: #f7f7f5; color: var(--text); font: 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; }
+    .toolbar { height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+    button { width: 34px; height: 34px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #4d4d49; font: 18px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; cursor: pointer; }
+    button:hover { background: #e9e9e6; border-color: #dededb; }
+    button:disabled { opacity: .3; cursor: default; background: transparent; border-color: transparent; }
+    .brand { margin-left: 6px; font-weight: 700; white-space: nowrap; }
+    .address { min-width: 220px; max-width: 420px; flex: 1 1 300px; height: 32px; margin-left: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--text); font: 13px/32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; outline: none; }
+    .address:focus { border-color: #9aa79f; box-shadow: 0 0 0 2px rgba(28, 123, 83, .12); }
+    .tabs { height: 36px; display: flex; align-items: stretch; gap: 3px; padding: 3px 8px 0; overflow-x: auto; border-bottom: 1px solid var(--line); background: #eceeeb; }
+    .tab { display: flex; align-items: center; min-width: 130px; max-width: 240px; height: 32px; padding: 0 6px 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 5px 5px 0 0; background: transparent; color: var(--muted); cursor: pointer; }
+    .tab:hover { background: #e1e4e0; }
+    .tab.active { border-color: var(--line); background: #f7f7f5; color: var(--text); }
+    .tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab-close { width: 24px; height: 24px; margin-left: auto; font-size: 16px; color: var(--muted); }
+    .tab-close:hover { background: #d9ddda; border-color: transparent; }
+    .tab-new { width: 30px; height: 30px; flex: 0 0 30px; margin-top: 1px; }
+    .status { min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 32px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+    .signal { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--green); }
+    .status[data-ready="false"] .signal { background: var(--red); }
+    .status-text { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+    .settings { margin-left: 2px; font-size: 17px; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="back" type="button" title="后退" aria-label="后退">&#8592;</button>
+    <button id="forward" type="button" title="前进" aria-label="前进">&#8594;</button>
+    <button id="reload" type="button" title="刷新" aria-label="刷新">&#8635;</button>
+    <button id="home" type="button" title="Claude 首页" aria-label="Claude 首页">&#8962;</button>
+    <button id="new-tab" type="button" title="新建标签" aria-label="新建标签">&#43;</button>
+    <div class="brand">Centaur-superdoor</div>
+    <input id="address" class="address" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="输入 HTTPS 网址">
+    <div class="status" id="status" data-ready="false" title="住宅代理状态">
+      <span class="signal" aria-hidden="true"></span>
+      <span class="status-text" id="status-text">正在验证住宅出口</span>
+    </div>
+    <button class="settings" id="settings" type="button" title="代理设置" aria-label="代理设置">&#9881;</button>
+  </div>
+  <div class="tabs" id="tabs" role="tablist" aria-label="标签页"></div>
+  <script src="shell.js"></script>
+</body>
+</html>

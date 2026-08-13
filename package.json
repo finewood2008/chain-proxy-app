@@ -1,0 +1,14 @@
+{
+  "name": "centaur-superdoor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fail-closed secure browser with verified residential egress",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check electron/main.js && node --check electron/preload.js && node --check electron/shell.js"
+  },
+  "dependencies": {
+    "electron": "43.4.0"
+  }
+}

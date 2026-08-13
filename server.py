@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""链式代理管理器 — 本地桌面应用
+"""Centaur-superdoor — 本地桌面应用
 端口 8531，浏览器打开配置页面
 """
 
@@ -22,6 +22,9 @@ CONFIG_FILE = os.path.join(APP_DIR, "servers.json")
 STATE_FILE = os.path.join(APP_DIR, "state.json")
 LOG_FILE = os.path.join(APP_DIR, "proxy.log")
 PORT = 8531
+# Clash 第一跳（中转）：上游住宅代理直连会 Connection refused，必须先经 Clash 日本 IEPL 专线
+CLASH_HOST = "127.0.0.1"
+CLASH_PORT = 7897
 
 # ─── 代理引擎 ───
 
@@ -98,25 +101,46 @@ class ProxyEngine:
         port = struct.unpack(">H", conn.recv(2))[0]
         return addr, port
 
+    def socks5_connect(self, host, port, target_host, target_port):
+        """SOCKS5 连接 host:port，并 CONNECT 到 target_host:target_port（IP 格式），返回隧道 socket"""
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(15)
+        s.connect((host, port))
+        s.send(b"\x05\x01\x00")
+        resp = s.recv(2)
+        if resp != b"\x05\x00":
+            s.close()
+            raise RuntimeError(f"SOCKS5 handshake fail: {resp!r}")
+        s.send(b"\x05\x01\x00\x01" + socket.inet_aton(target_host) + struct.pack(">H", target_port))
+        resp = s.recv(10)
+        if len(resp) < 2 or resp[1] != 0:
+            code = resp[1] if len(resp) > 1 else "?"
+            s.close()
+            raise RuntimeError(f"SOCKS5 CONNECT to {target_host}:{target_port} fail: code={code}")
+        return s
+
     def connect_to_proxy(self, target_ip, target_port):
+        """两跳：SOCKS5 过 Clash(第一跳) 连到上游住宅代理(第二跳)，再 HTTP CONNECT 到目标"""
         cfg = self.current_config
-        # 解析代理服务器地址（支持域名）
+        # 解析上游住宅代理地址（支持域名，用 DoH 拿到真实 IP 避免 Clash fake-ip）
         proxy_host = cfg["host"]
         try:
             socket.inet_aton(proxy_host)
         except OSError:
             proxy_host = self.resolve_doh(proxy_host)
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(15)
-        s.connect((proxy_host, cfg["port"]))
+        # 第一跳：SOCKS5 连 Clash，CONNECT 到上游住宅代理
+        s = self.socks5_connect(CLASH_HOST, CLASH_PORT, proxy_host, cfg["port"])
+        # 第二跳：在上游住宅代理上发 HTTP CONNECT（带 auth）到目标
         auth = base64.b64encode(f"{cfg['username']}:{cfg['password']}".encode()).decode()
         req = f"CONNECT {target_ip}:{target_port} HTTP/1.0\r\nProxy-Authorization: Basic {auth}\r\n\r\n"
         s.send(req.encode())
         ready = select.select([s], [], [], 15)
         if not ready[0]:
+            s.close()
             raise RuntimeError("CONNECT timeout")
         data = s.recv(4096)
         if b"200" not in data:
+            s.close()
             raise RuntimeError(f"CONNECT failed: {data.decode(errors='replace')[:100]}")
         return s
 
@@ -322,7 +346,7 @@ def main():
 
     server = HTTPServer(("127.0.0.1", PORT), Handler)
     server.allow_reuse_address = True
-    print(f"Chain Proxy Manager: http://127.0.0.1:{PORT}")
+    print(f"Centaur-superdoor: http://127.0.0.1:{PORT}")
     sys.stdout.flush()
     try:
         server.serve_forever()

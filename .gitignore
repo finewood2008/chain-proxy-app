@@ -2,6 +2,12 @@ __pycache__/
 *.pyc
 *.pyo
 proxy.log
+*.log
 state.json
 .DS_Store
 servers.json
+node_modules/
+.env
+.env.*
+config.json
+profiles.json

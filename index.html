@@ -3,122 +3,278 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>链式代理管理器</title>
+<title>Centaur-superdoor</title>
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; padding: 20px; min-height: 100vh; }
-h1 { font-size: 22px; margin-bottom: 20px; color: #7c83ff; }
-h2 { font-size: 16px; margin: 16px 0 10px; color: #aaa; }
-.card { background: #16213e; border-radius: 12px; padding: 20px; margin-bottom: 16px; border: 1px solid #2a2a4a; }
-.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.col { flex: 1; min-width: 200px; }
-label { display: block; font-size: 12px; color: #888; margin-bottom: 4px; }
-input, select { width: 100%; padding: 8px 12px; background: #0f3460; border: 1px solid #2a2a4a; border-radius: 8px; color: #e0e0e0; font-size: 14px; outline: none; }
-input:focus, select:focus { border-color: #7c83ff; }
-.btn { padding: 8px 20px; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; transition: all 0.2s; font-weight: 600; }
-.btn-primary { background: #7c83ff; color: #fff; }
-.btn-primary:hover { background: #6b72ef; }
-.btn-danger { background: #e94560; color: #fff; }
-.btn-danger:hover { background: #d63850; }
-.btn-success { background: #0f9b58; color: #fff; }
-.btn-success:hover { background: #0c8649; }
-.btn-sm { padding: 4px 12px; font-size: 12px; }
-.status-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #16213e; border-radius: 12px; margin-bottom: 16px; border: 1px solid #2a2a4a; }
-.status-dot { width: 12px; height: 12px; border-radius: 50%; }
-.status-dot.on { background: #0f9b58; box-shadow: 0 0 8px #0f9b58; }
-.status-dot.off { background: #555; }
-.ip-display { font-size: 28px; font-weight: 700; font-family: 'Courier New', monospace; }
-.ip-label { font-size: 12px; color: #888; }
-.flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.gap { gap: 16px; }
-.mt { margin-top: 12px; }
-.mr { margin-right: auto; }
-.server-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #0f3460; border-radius: 8px; margin-bottom: 8px; }
-.server-item .name { font-weight: 600; }
-.server-item .info { font-size: 12px; color: #888; margin-left: auto; }
-.server-item .actions { display: flex; gap: 6px; }
-.hidden { display: none !important; }
-.badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
-.badge-active { background: #0f9b58; color: #fff; }
-.badge-http { background: #7c83ff; color: #fff; }
-.badge-socks5 { background: #e94560; color: #fff; }
-.url-input { font-family: 'Courier New', monospace; font-size: 13px; }
-.hint { font-size: 11px; color: #666; margin-top: 4px; }
+:root {
+  color-scheme: light;
+  --bg: #f3f5f6;
+  --surface: #ffffff;
+  --surface-subtle: #f7f8f9;
+  --line: #dce1e4;
+  --line-strong: #c5cdd2;
+  --text: #1d2429;
+  --muted: #68737b;
+  --green: #147d53;
+  --green-soft: #e6f4ed;
+  --red: #b4232e;
+  --red-soft: #fcebed;
+  --blue: #2768a5;
+  --blue-dark: #205887;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0;
+}
+button, input, select { font: inherit; letter-spacing: 0; }
+button { cursor: pointer; }
+.topbar {
+  height: 58px;
+  display: flex;
+  align-items: center;
+  padding: 0 28px;
+  background: #20252a;
+  color: #fff;
+}
+.brand { font-size: 15px; font-weight: 700; }
+.top-meta { margin-left: auto; color: #b9c0c6; font-size: 12px; }
+main { width: min(1120px, calc(100% - 32px)); margin: 24px auto 48px; }
+.profile-bar {
+  display: grid;
+  grid-template-columns: auto minmax(230px, 1fr) auto auto auto;
+  align-items: end;
+  gap: 8px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.import-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.import-field label { display: flex; align-items: baseline; margin-bottom: 5px; color: var(--muted); font-size: 11px; }
+.import-format { margin-left: auto; color: #8a949b; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
+.profile-title { align-self: center; padding-right: 12px; }
+.profile-title strong { display: block; }
+.profile-title span { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.select-wrap label, .field label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 11px; }
+select, input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  outline: none;
+}
+select:focus, input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px #dcebf7; }
+.button {
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: #30383e;
+  background: #fff;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.button:hover { background: var(--surface-subtle); }
+.button:disabled { opacity: .48; cursor: default; }
+.primary { color: #fff; background: var(--blue); border-color: var(--blue); }
+.primary:hover { background: var(--blue-dark); }
+.danger { color: var(--red); border-color: #e4b6ba; }
+.status-band {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.3fr) repeat(4, minmax(120px, .7fr)) auto;
+  align-items: stretch;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 6px;
+  overflow: hidden;
+}
+body[data-ready="false"] .status-band { border-left-color: var(--red); }
+.overall { display: flex; align-items: center; gap: 13px; padding: 20px; }
+.signal { width: 14px; height: 14px; flex: 0 0 14px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 5px var(--green-soft); }
+body[data-ready="false"] .signal { background: var(--red); box-shadow: 0 0 0 5px var(--red-soft); }
+.overall-title { font-size: 17px; font-weight: 700; }
+.overall-reason { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.metric { padding: 17px 16px; border-left: 1px solid var(--line); min-width: 0; }
+.metric-label { display: block; color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+.metric-value { display: block; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.metric-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.verify-wrap { display: flex; align-items: center; padding: 16px; border-left: 1px solid var(--line); }
+.section-head { display: flex; align-items: baseline; margin: 28px 0 10px; }
+h2 { margin: 0; font-size: 14px; }
+.section-note { margin-left: auto; color: var(--muted); font-size: 11px; }
+.apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.app { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.app-header { display: flex; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.app-name { font-weight: 700; }
+.app-state { margin-left: auto; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--muted); background: #edf0f2; }
+.app[data-state="proxied"] .app-state { color: var(--green); background: var(--green-soft); }
+.app[data-state="protected"] .app-state { color: var(--blue); background: #e9f2fa; }
+.app[data-state="unsafe"] .app-state { color: var(--red); background: var(--red-soft); }
+.facts { margin: 0; padding: 8px 16px 12px; }
+.fact { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 7px 0; }
+.fact dt { color: var(--muted); }
+.fact dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.chain { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.chain-item { padding: 15px 16px; border-left: 1px solid var(--line); }
+.chain-item:first-child { border-left: 0; }
+.chain-label { display: block; color: var(--muted); font-size: 11px; margin-bottom: 5px; }
+.chain-value { font-weight: 700; }
+.ok { color: var(--green); }
+.footer { display: flex; margin-top: 16px; color: var(--muted); font-size: 11px; }
+.footer code { margin-left: auto; color: #434b52; }
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  max-width: min(420px, calc(100vw - 40px));
+  padding: 10px 14px;
+  color: #fff;
+  background: #273038;
+  border-radius: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+}
+.toast[data-kind="error"] { background: var(--red); }
+.toast[hidden] { display: none; }
+dialog { width: min(680px, calc(100% - 28px)); padding: 0; border: 0; border-radius: 6px; box-shadow: 0 18px 60px rgba(0, 0, 0, .28); }
+dialog::backdrop { background: rgba(25, 31, 35, .48); }
+.dialog-head { display: flex; align-items: center; height: 54px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.dialog-head h2 { font-size: 15px; }
+.icon-button { width: 34px; height: 34px; margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; }
+.form-body { padding: 18px; }
+.form-section + .form-section { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.form-section h3 { margin: 0 0 10px; font-size: 12px; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field.wide { grid-column: 1 / -1; }
+.field-hint { display: block; min-height: 16px; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.dialog-actions { display: flex; gap: 8px; align-items: center; padding: 13px 18px; background: var(--surface-subtle); border-top: 1px solid var(--line); }
+.dialog-actions .danger { margin-right: auto; }
+.dialog-actions .cancel { margin-left: auto; }
+body[data-connection="offline"] .signal { background: var(--red); box-shadow: 0 0 0 5px var(--red-soft); }
+@media (max-width: 900px) {
+  .profile-bar { grid-template-columns: 1fr 1fr 1fr; }
+  .profile-title, .select-wrap { grid-column: 1 / -1; }
+  .status-band { grid-template-columns: repeat(2, 1fr); }
+  .overall { grid-column: 1 / -1; }
+  .metric, .verify-wrap { border-top: 1px solid var(--line); }
+  .verify-wrap { justify-content: flex-end; }
+  .apps { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .topbar { padding: 0 16px; }
+  main { width: min(100% - 20px, 1120px); margin-top: 14px; }
+  .profile-bar { grid-template-columns: 1fr; }
+  .import-bar { grid-template-columns: 1fr; }
+  .import-format { display: none; }
+  .profile-title, .select-wrap { grid-column: auto; }
+  .status-band { grid-template-columns: 1fr 1fr; }
+  .metric-value { font-size: 13px; }
+  .chain { grid-template-columns: 1fr 1fr; }
+  .chain-item:nth-child(3) { border-left: 0; border-top: 1px solid var(--line); }
+  .chain-item:nth-child(4) { border-top: 1px solid var(--line); }
+  .field-grid { grid-template-columns: 1fr; }
+  .field.wide { grid-column: auto; }
+}
 </style>
 </head>
-<body>
+<body data-ready="false" data-connection="online">
+<header class="topbar">
+  <div class="brand">Centaur-superdoor</div>
+  <div class="top-meta">Fail-closed residential egress</div>
+</header>
+<main>
+  <section class="import-bar" aria-label="导入住宅代理">
+    <div class="import-field">
+      <label for="curl-command"><span>住宅 IP 代理命令</span><span class="import-format">curl -x socks5h://user:password@host:port -sS https://api.ipify.org</span></label>
+      <input id="curl-command" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 curl -x socks5h://... 命令">
+    </div>
+    <button class="button primary" id="import-curl" type="button">检测并启用</button>
+  </section>
 
-<h1>🔗 链式代理管理器</h1>
+  <section class="profile-bar" aria-label="代理配置">
+    <div class="profile-title"><strong>代理配置</strong><span id="active-profile-note">正在读取</span></div>
+    <div class="select-wrap"><label for="profile-select">配置档案</label><select id="profile-select"></select></div>
+    <button class="button primary" id="activate-profile" type="button">启用配置</button>
+    <button class="button" id="edit-profile" type="button">编辑</button>
+    <button class="button" id="new-profile" type="button">新建配置</button>
+  </section>
 
-<!-- 状态栏 -->
-<div class="status-bar">
-  <div id="statusDot" class="status-dot off"></div>
-  <div>
-    <div style="font-weight:600" id="statusText">未启动</div>
-    <div style="font-size:12px;color:#888" id="statusDetail"></div>
-  </div>
-  <div style="margin-left:auto;text-align:right">
-    <div class="ip-label">出口 IP</div>
-    <div class="ip-display" id="exitIp">—</div>
-  </div>
-  <div style="margin-left:16px">
-    <button class="btn btn-success" onclick="startProxy()" id="btnStart">▶ 启动</button>
-    <button class="btn btn-danger hidden" onclick="stopProxy()" id="btnStop">■ 停止</button>
-  </div>
-</div>
+  <section class="status-band" aria-label="安全出口状态">
+    <div class="overall">
+      <span class="signal" aria-hidden="true"></span>
+      <div><div class="overall-title" id="overall-title">正在读取状态</div><div class="overall-reason" id="overall-reason">-</div></div>
+    </div>
+    <div class="metric"><span class="metric-label">固定出口 IP</span><span class="metric-value" id="exit-ip">-</span><span class="metric-sub" id="exit-location">-</span></div>
+    <div class="metric"><span class="metric-label">出口时区</span><span class="metric-value" id="exit-timezone">-</span><span class="metric-sub">进程语言 en-US</span></div>
+    <div class="metric"><span class="metric-label">活动隧道</span><span class="metric-value" id="active-tunnels">0</span><span class="metric-sub">实时连接</span></div>
+    <div class="metric"><span class="metric-label">最近验证</span><span class="metric-value" id="last-verified">-</span><span class="metric-sub">IP / 国家 / ASN</span></div>
+    <div class="verify-wrap"><button class="button primary" id="verify-button" type="button">立即验证</button></div>
+  </section>
 
-<!-- 系统代理 -->
-<div class="card">
-  <h2>🖥 系统代理</h2>
-  <div class="sys-proxy flex gap">
-    <span style="font-size:13px">当前: <b id="sysProxyPort">7897</b></span>
-    <button class="btn btn-sm btn-primary" onclick="setSysProxy(11080)">切到美国代理</button>
-    <button class="btn btn-sm btn-primary" onclick="setSysProxy(7897)">切到 Clash</button>
-  </div>
-</div>
+  <div class="section-head"><h2>Claude 入口</h2><span class="section-note">每 5 秒刷新</span></div>
+  <section class="apps" aria-label="Claude 应用状态">
+    <article class="app" id="app-code" data-state="stopped"><div class="app-header"><span class="app-name">Claude Code</span><span class="app-state" id="code-state">未运行</span></div><dl class="facts"><div class="fact"><dt>网络命名空间</dt><dd id="code-namespace">-</dd></div><div class="fact"><dt>安全代理</dt><dd id="code-proxy">-</dd></div><div class="fact"><dt>代理连接</dt><dd id="code-connections">-</dd></div><div class="fact"><dt>进程</dt><dd id="code-processes">-</dd></div></dl></article>
+    <article class="app" id="app-desktop" data-state="stopped"><div class="app-header"><span class="app-name">Claude Desktop</span><span class="app-state" id="desktop-state">未运行</span></div><dl class="facts"><div class="fact"><dt>网络命名空间</dt><dd id="desktop-namespace">-</dd></div><div class="fact"><dt>安全代理</dt><dd id="desktop-proxy">-</dd></div><div class="fact"><dt>代理连接</dt><dd id="desktop-connections">-</dd></div><div class="fact"><dt>进程</dt><dd id="desktop-processes">-</dd></div></dl></article>
+    <article class="app" id="app-browser" data-state="stopped"><div class="app-header"><span class="app-name">Centaur-superdoor 浏览器</span><span class="app-state" id="browser-state">未运行</span></div><dl class="facts"><div class="fact"><dt>网络命名空间</dt><dd id="browser-namespace">-</dd></div><div class="fact"><dt>安全代理</dt><dd id="browser-proxy">-</dd></div><div class="fact"><dt>代理连接</dt><dd id="browser-connections">-</dd></div><div class="fact"><dt>进程</dt><dd id="browser-processes">-</dd></div></dl></article>
+  </section>
 
-<!-- 快速添加: 粘贴代理 URL -->
-<div class="card">
-  <h2>📋 快速添加（粘贴代理链接）</h2>
-  <input class="url-input" id="proxyUrl" placeholder="socks5h://user:pass@host:port  或  http://user:pass@host:port" style="width:100%">
-  <div class="hint">支持 socks5 / socks5h / http / https 协议。粘贴后自动解析。</div>
-  <div class="flex mt" style="justify-content:flex-end">
-    <button class="btn btn-sm btn-primary" onclick="addFromUrl()">解析并添加</button>
-  </div>
-</div>
+  <div class="section-head"><h2>代理链路</h2></div>
+  <section class="chain" aria-label="代理链路状态">
+    <div class="chain-item"><span class="chain-label">Fail-closed 守卫</span><span class="chain-value ok" id="service-state">-</span></div>
+    <div class="chain-item"><span class="chain-label">服务持久化</span><span class="chain-value" id="service-boot">-</span></div>
+    <div class="chain-item"><span class="chain-label">Mihomo 专用第一跳</span><span class="chain-value ok" id="first-hop-state">-</span></div>
+    <div class="chain-item"><span class="chain-label">本地入站</span><span class="chain-value" id="first-hop-port">-</span></div>
+  </section>
+  <div class="footer"><span id="updated-at">-</span><code>127.0.0.1:8531</code></div>
+</main>
 
-<!-- 代理服务器列表 -->
-<div class="card">
-  <div class="flex">
-    <h2 style="margin:0">📡 服务器列表</h2>
-    <span style="margin-left:auto">
-      <button class="btn btn-sm" onclick="addServer()">手动添加</button>
-    </span>
-  </div>
-  <div id="serverList" style="margin-top:12px"></div>
-</div>
-
-<!-- 编辑弹窗 -->
-<div id="editorCard" class="card hidden">
-  <h2 id="editorTitle">添加代理服务器</h2>
-  <div class="row gap mt">
-    <div class="col"><label>名称</label><input id="edName" placeholder="例如: 美国住宅代理"></div>
-    <div class="col"><label>类型</label><select id="edType"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></div>
-  </div>
-  <div class="row gap mt">
-    <div class="col"><label>主机 / 域名</label><input id="edHost" placeholder="e.y34.net 或 12.105.83.109"></div>
-    <div class="col"><label>端口</label><input id="edPort" type="number" placeholder="32058"></div>
-  </div>
-  <div class="row gap mt">
-    <div class="col"><label>用户名</label><input id="edUser" placeholder="用户名"></div>
-    <div class="col"><label>密码</label><input id="edPass" type="password" placeholder="密码"></div>
-  </div>
-  <div class="flex mt" style="justify-content:flex-end;gap:8px">
-    <button class="btn btn-sm" onclick="closeEditor()">取消</button>
-    <button class="btn btn-sm btn-primary" onclick="saveServer()">保存</button>
-  </div>
-</div>
-
+<dialog id="profile-dialog">
+  <form id="profile-form">
+    <input id="profile-id" type="hidden">
+    <div class="dialog-head"><h2 id="dialog-title">新建配置</h2><button class="icon-button" id="close-dialog" type="button" aria-label="关闭" title="关闭">&times;</button></div>
+    <div class="form-body">
+      <section class="form-section">
+        <div class="field-grid"><div class="field wide"><label for="profile-name">配置名称</label><input id="profile-name" maxlength="60" required autocomplete="off"></div></div>
+      </section>
+      <section class="form-section"><h3>Mihomo 第一跳</h3><div class="field-grid">
+        <div class="field"><label for="first-host">主机</label><input id="first-host" required autocomplete="off"></div>
+        <div class="field"><label for="first-port">端口</label><input id="first-port" type="number" min="1" max="65535" required inputmode="numeric"></div>
+      </div></section>
+      <section class="form-section"><h3>住宅 SOCKS5H 第二跳</h3><div class="field-grid">
+        <div class="field"><label for="second-host">主机</label><input id="second-host" autocomplete="off"><span class="field-hint secret-hint"></span></div>
+        <div class="field"><label for="second-port">端口</label><input id="second-port" type="number" min="1" max="65535" inputmode="numeric"><span class="field-hint secret-hint"></span></div>
+        <div class="field"><label for="second-username">用户名</label><input id="second-username" autocomplete="off"><span class="field-hint secret-hint"></span></div>
+        <div class="field"><label for="second-password">密码</label><input id="second-password" type="password" autocomplete="new-password"><span class="field-hint secret-hint"></span></div>
+      </div></section>
+      <section class="form-section"><h3>固定出口校验</h3><div class="field-grid">
+        <div class="field"><label for="expected-ip">出口 IP</label><input id="expected-ip" required inputmode="decimal" autocomplete="off"></div>
+        <div class="field"><label for="expected-country">国家代码</label><input id="expected-country" minlength="2" maxlength="2" required autocomplete="off"></div>
+        <div class="field"><label for="expected-asn">ASN</label><input id="expected-asn" type="number" min="1" required inputmode="numeric"></div>
+        <div class="field"><label for="expected-timezone">时区</label><input id="expected-timezone" required autocomplete="off"></div>
+      </div></section>
+    </div>
+    <div class="dialog-actions"><button class="button danger" id="delete-profile" type="button">删除配置</button><button class="button cancel" id="cancel-dialog" type="button">取消</button><button class="button primary" id="save-profile" type="submit">保存配置</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
 <script src="/app.js"></script>
 </body>
 </html>

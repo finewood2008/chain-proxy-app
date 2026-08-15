@@ -7,7 +7,7 @@ import socket
 import sys
 
 
-SOCKET_PATH = os.path.expanduser("~/.local/state/chain-proxy/control.sock")
+from paths import CONTROL_PATH as SOCKET_PATH
 
 
 def main() -> int:

@@ -7,9 +7,11 @@ import json
 import os
 import secrets
 import shlex
+import signal
 import socket
 import subprocess
 import socketserver
+import sys
 import threading
 import time
 import urllib.parse
@@ -17,14 +19,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from secure_proxy import SecureChainProxy
+from paths import (
+    CONFIG_PATH as _CONFIG_PATH,
+    PROFILES_PATH as _PROFILES_PATH,
+    CONTROL_PATH as _CONTROL_PATH,
+    MANAGER_SOCKET_PATH as _MANAGER_SOCKET_PATH,
+    LOG_PATH as _LOG_PATH,
+    ensure_dirs,
+)
 
+IS_MACOS = sys.platform == "darwin"
 
 APP_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = Path.home() / ".config/chain-proxy/config.json"
-PROFILES_PATH = Path.home() / ".config/chain-proxy/profiles.json"
-CONTROL_PATH = Path.home() / ".local/state/chain-proxy/control.sock"
-MANAGER_SOCKET_PATH = Path.home() / ".local/state/chain-proxy/manager.sock"
+CONFIG_PATH = Path(_CONFIG_PATH)
+PROFILES_PATH = Path(_PROFILES_PATH)
+CONTROL_PATH = Path(_CONTROL_PATH)
+MANAGER_SOCKET_PATH = Path(_MANAGER_SOCKET_PATH)
+LOG_PATH = Path(_LOG_PATH)
 PORT = 8531
+PROXY_SCRIPT = APP_DIR / "secure_proxy.py"
 MAX_REQUEST_BODY = 64 * 1024
 MAX_IMPORT_COMMAND = 4096
 PROFILE_LOCK = threading.Lock()
@@ -44,7 +57,7 @@ DEFAULT_DNS = {
     ]
 }
 
-APP_SPECS = {
+_APP_SPECS_LINUX = {
     "code": {
         "name": "Claude Code",
         "match": "@anthropic-ai/claude-code/bin/claude.exe",
@@ -64,6 +77,33 @@ APP_SPECS = {
         "proxy_kind": "argument",
     },
 }
+
+_APP_SPECS_MACOS = {
+    "code": {
+        "name": "Claude Code",
+        "match": "@anthropic-ai/claude-code",
+        "wrapper_match": "@anthropic-ai/claude-code",
+        "proxy_kind": "env",
+    },
+    "desktop": {
+        "name": "Claude Desktop",
+        "match": "/Applications/Claude.app/Contents/MacOS/Claude",
+        "wrapper_match": "/Applications/Claude.app/Contents/MacOS/Claude",
+        "proxy_kind": "argument",
+    },
+    "browser": {
+        "name": "Centaur-superdoor 浏览器",
+        "match": "Centaur-superdoor.app",
+        "wrapper_match": "Centaur-superdoor.app",
+        "proxy_kind": "argument",
+        # The proxy server is injected via app.commandLine.appendSwitch and
+        # therefore never appears in the process argv on macOS; the browser
+        # is self-configuring, so treat it as proxied whenever it runs.
+        "self_configured": True,
+    },
+}
+
+APP_SPECS = _APP_SPECS_MACOS if IS_MACOS else _APP_SPECS_LINUX
 
 
 def read_json(path: Path) -> dict:
@@ -261,7 +301,7 @@ def parse_curl_proxy_command(command: object) -> dict:
 
 def detect_proxy_exit(second_hop: dict, first_hop: dict) -> dict:
     probe_config = {
-        "listen": {"host": "127.77.0.1", "port": 11080},
+        "listen": {"host": "127.0.0.1", "port": 11080},
         "first_hop": first_hop,
         "second_hop": second_hop,
         "expected_exit": {"ip": "0.0.0.0", "country": "ZZ", "asn": 1},
@@ -331,8 +371,8 @@ def import_curl_profile(payload: dict) -> tuple[dict, dict | None, bool]:
             "name": existing.get("name", name) if existing and not requested_name else name,
             "listen": existing.get(
                 "listen",
-                {"host": "127.77.0.1", "port": 11080, "protocol": "socks5+http-connect"},
-            ) if existing else {"host": "127.77.0.1", "port": 11080, "protocol": "socks5+http-connect"},
+                {"host": "127.0.0.1", "port": 11080, "protocol": "socks5+http-connect"},
+            ) if existing else {"host": "127.0.0.1", "port": 11080, "protocol": "socks5+http-connect"},
             "first_hop": first_hop,
             "second_hop": second_hop,
             "expected_exit": expected,
@@ -392,7 +432,7 @@ def build_profile(payload: dict, existing: dict | None = None) -> dict:
         "name": clean_text(payload.get("name"), "profile name", 60),
         "listen": existing.get(
             "listen",
-            {"host": "127.77.0.1", "port": 11080, "protocol": "socks5+http-connect"},
+            {"host": "127.0.0.1", "port": 11080, "protocol": "socks5+http-connect"},
         ),
         "first_hop": {
             "type": "socks5",
@@ -430,7 +470,132 @@ def active_config(profile: dict) -> dict:
     return {key: value for key, value in profile.items() if key not in {"id", "name"}}
 
 
+# ─── macOS proxy daemon management ────────────────────────────────────────
+
+MANAGER_LABEL = "com.centaur.superdoor.manager"
+LAUNCH_AGENT_PLIST = Path.home() / f"Library/LaunchAgents/{MANAGER_LABEL}.plist"
+
+
+class ProxyDaemon:
+    """Runs ``secure_proxy.py`` as a managed child process (macOS)."""
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen | None = None
+        self._lock = threading.RLock()
+
+    def _spawn(self) -> None:
+        if not CONFIG_PATH.exists():
+            return
+        ensure_dirs()
+        log_file = LOG_PATH.open("a", encoding="utf-8")
+        self._process = subprocess.Popen(
+            [sys.executable, str(PROXY_SCRIPT)],
+            cwd=str(APP_DIR),
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+    def start(self) -> None:
+        with self._lock:
+            self.stop()
+            self._spawn()
+
+    def restart(self) -> None:
+        self.start()
+
+    def stop(self) -> None:
+        with self._lock:
+            proc = self._process
+            self._process = None
+            if proc is None:
+                return
+            if proc.poll() is None:
+                try:
+                    proc.send_signal(signal.SIGTERM)
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+    def is_running(self) -> bool:
+        with self._lock:
+            proc = self._process
+        return bool(proc is not None and proc.poll() is None)
+
+    @property
+    def pid(self) -> int:
+        with self._lock:
+            proc = self._process
+        return int(proc.pid or 0) if proc else 0
+
+
+proxy_daemon = ProxyDaemon()
+
+
+def _macos_process_command(pid: int) -> str:
+    try:
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        return result.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _macos_proxy_connection_count(pid: int) -> int:
+    try:
+        result = subprocess.run(
+            ["lsof", "-n", "-P", "-iTCP:11080", "-a", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        return sum(1 for line in result.stdout.splitlines()[1:] if "ESTABLISHED" in line)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+
+
+def _macos_process_environment(pid: int) -> dict:
+    try:
+        result = subprocess.run(
+            ["ps", "Eww", "-p", str(pid), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    line = result.stdout.strip()
+    if not line:
+        return {}
+    env: dict[str, str] = {}
+    for token in shlex.split(line):
+        if "=" not in token:
+            continue
+        if token.startswith(("http://", "https://")):
+            continue
+        key, value = token.split("=", 1)
+        env[key] = value
+    return env
+
+
 def restart_proxy_and_verify() -> dict:
+    if IS_MACOS:
+        proxy_daemon.restart()
+        deadline = time.monotonic() + 12
+        status: dict = {"ready": False, "reason": "proxy service is starting"}
+        while time.monotonic() < deadline:
+            status = proxy_request(timeout=1)
+            if status.pop("control_connected", False) and status.get("reason") != "starting":
+                break
+            time.sleep(0.25)
+        if status.get("reason") == "proxy service is starting":
+            return status
+        return proxy_request("verify", timeout=30)
+
     result = subprocess.run(
         ["systemctl", "--user", "restart", "chain-proxy.service"],
         capture_output=True,
@@ -525,6 +690,9 @@ def proxy_request(command: str = "status", timeout: float = 3.0) -> dict:
 
 
 def systemctl_properties(unit: str) -> dict:
+    if IS_MACOS:
+        running = proxy_daemon.is_running()
+        return {"active": running, "enabled": LAUNCH_AGENT_PLIST.exists(), "pid": proxy_daemon.pid}
     try:
         result = subprocess.run(
             [
@@ -558,6 +726,8 @@ def systemctl_properties(unit: str) -> dict:
 
 
 def net_namespace(pid: int) -> str | None:
+    if IS_MACOS:
+        return None
     try:
         return os.readlink(f"/proc/{pid}/ns/net")
     except OSError:
@@ -565,6 +735,8 @@ def net_namespace(pid: int) -> str | None:
 
 
 def process_environment(pid: int) -> dict[str, str]:
+    if IS_MACOS:
+        return _macos_process_environment(pid)
     try:
         raw = Path(f"/proc/{pid}/environ").read_bytes()
     except OSError:
@@ -579,6 +751,8 @@ def process_environment(pid: int) -> dict[str, str]:
 
 
 def tcp_state(pid: int) -> tuple[bool, int]:
+    if IS_MACOS:
+        return False, _macos_proxy_connection_count(pid)
     listening = False
     established = 0
     for table in ("tcp", "tcp6"):
@@ -599,6 +773,8 @@ def tcp_state(pid: int) -> tuple[bool, int]:
 
 
 def has_empty_route_table(pid: int) -> bool:
+    if IS_MACOS:
+        return False
     try:
         lines = Path(f"/proc/{pid}/net/route").read_text().splitlines()
     except OSError:
@@ -607,6 +783,23 @@ def has_empty_route_table(pid: int) -> bool:
 
 
 def find_app_processes(match: str) -> list[tuple[int, str]]:
+    if IS_MACOS:
+        try:
+            result = subprocess.run(
+                ["pgrep", "-fi", match],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            pids = [int(line) for line in result.stdout.splitlines() if line.strip().isdigit()]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pids = []
+        processes = []
+        for pid in pids:
+            command = _macos_process_command(pid)
+            if command:
+                processes.append((pid, command))
+        return processes
     matches = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -620,7 +813,60 @@ def find_app_processes(match: str) -> list[tuple[int, str]]:
     return matches
 
 
+def _app_status_macos(spec: dict) -> dict:
+    processes = find_app_processes(spec["match"])
+    pids = [pid for pid, _command in processes]
+    proxy_configured = False
+    bridge_listening = port_open("127.0.0.1", 11080)
+    proxy_connections = 0
+
+    for pid, command in processes:
+        if spec["proxy_kind"] == "argument":
+            proxy_configured = proxy_configured or "--proxy-server=socks5://127.0.0.1:11080" in command
+        else:
+            env = process_environment(pid)
+            proxy_configured = proxy_configured or (
+                env.get("HTTPS_PROXY") == "http://127.0.0.1:11080"
+                and env.get("ALL_PROXY") == "socks5h://127.0.0.1:11080"
+            )
+        proxy_connections = max(proxy_connections, _macos_proxy_connection_count(pid))
+
+    running = bool(processes)
+    if spec.get("self_configured"):
+        proxy_configured = running
+    # macOS has no network namespace: Chromium-level proxy enforcement
+    # (proxy-server + host-resolver-rules) is the isolation boundary.
+    isolated = running and proxy_configured
+    protected = running and proxy_configured and bridge_listening
+    if not running:
+        state = "stopped"
+    elif protected and proxy_connections:
+        state = "proxied"
+    elif protected:
+        state = "protected"
+    else:
+        state = "unsafe"
+
+    return {
+        "name": spec["name"],
+        "running": running,
+        "protected": protected,
+        "state": state,
+        "isolated": isolated,
+        "sandbox_wrapped": False,
+        "route_isolated": False,
+        "proxy_configured": proxy_configured,
+        "bridge_listening": bridge_listening,
+        "proxy_connections": proxy_connections,
+        "processes": len(pids),
+        "pids": pids,
+        "network_namespaces": [],
+    }
+
+
 def app_status(spec: dict, host_namespace: str | None) -> dict:
+    if IS_MACOS:
+        return _app_status_macos(spec)
     processes = find_app_processes(spec["match"])
     wrappers = find_app_processes(spec["wrapper_match"])
     namespaces = set()
@@ -860,7 +1106,10 @@ class ThreadingUnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStre
 
 
 def main() -> None:
+    ensure_dirs()
     profile_document()
+    if IS_MACOS:
+        proxy_daemon.start()
     MANAGER_SOCKET_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         MANAGER_SOCKET_PATH.unlink()
@@ -880,6 +1129,8 @@ def main() -> None:
         server.server_close()
         unix_server.shutdown()
         unix_server.server_close()
+        if IS_MACOS:
+            proxy_daemon.stop()
         try:
             MANAGER_SOCKET_PATH.unlink()
         except FileNotFoundError:

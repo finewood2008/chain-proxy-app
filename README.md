@@ -2,6 +2,14 @@
 
 一个具有 fail-closed 网络隔离、固定住宅出口验证和多标签的专用桌面浏览器。
 
+## macOS 支持
+
+本仓库已移植到 macOS。安装与差异说明见 [docs/macos.md](docs/macos.md)。
+
+```bash
+bash launchd/install-macos.sh
+```
+
 ## 功能
 
 - Electron 桌面应用：直接加载 Claude，支持多标签页并共享持久登录会话

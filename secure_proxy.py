@@ -16,9 +16,7 @@ import time
 import urllib.parse
 
 
-CONFIG_PATH = os.path.expanduser("~/.config/chain-proxy/config.json")
-CONTROL_PATH = os.path.expanduser("~/.local/state/chain-proxy/control.sock")
-PROXY_SOCKET_PATH = os.path.expanduser("~/.local/state/chain-proxy/proxy.sock")
+from paths import CONFIG_PATH, CONTROL_PATH, PROXY_SOCKET_PATH, ensure_dirs
 MAX_HEADER = 64 * 1024
 MAX_HTTP_BODY = 1024 * 1024
 
@@ -509,6 +507,7 @@ class SecureChainProxy:
 
 
 def main() -> None:
+    ensure_dirs()
     with open(CONFIG_PATH, encoding="utf-8") as config_file:
         config = json.load(config_file)
     SecureChainProxy(config).serve()

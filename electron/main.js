@@ -5,7 +5,11 @@ const path = require('node:path');
 const CLAUDE_URL = 'https://claude.ai/';
 const IP_CHECK_URL = 'https://ipinfo.cv/claude-ai-check';
 const BLANK_URL = 'about:blank';
-const MANAGER_URL = 'http://127.0.0.1:18531/';
+// On Linux the browser runs inside a network namespace where the manager is
+// bridged on 18531; on macOS there is no namespace so the manager's real TCP
+// port 8531 is reachable directly.
+const MANAGER_URL =
+  process.platform === 'darwin' ? 'http://127.0.0.1:8531/' : 'http://127.0.0.1:18531/';
 const PARTITION = 'persist:claude-chain-proxy';
 const SHELL_HEIGHT = 88;
 const WINDOW_WIDTH = 1320;
@@ -31,6 +35,15 @@ if (!gotSingleInstanceLock) {
 }
 
 app.setName('Centaur-superdoor');
+// Keep the browser's Chromium profile (cookies/cache) out of the Python
+// backend's data directory on macOS (they would otherwise collide under
+// ~/Library/Application Support/Centaur-superdoor).
+if (process.platform === 'darwin') {
+  app.setPath(
+    'userData',
+    path.join(app.getPath('appData'), 'Centaur-superdoor', 'browser-profile')
+  );
+}
 app.commandLine.appendSwitch('proxy-server', 'socks5://127.0.0.1:11080');
 app.commandLine.appendSwitch('proxy-bypass-list', 'localhost;127.0.0.1;[::1]');
 app.commandLine.appendSwitch(
@@ -261,7 +274,6 @@ async function createMainWindow() {
     minWidth: 900,
     minHeight: 640,
     title: 'Centaur-superdoor',
-    icon: '/usr/share/icons/Yaru/256x256/apps/webbrowser-app.png',
     autoHideMenuBar: true,
     backgroundColor: '#f7f7f5',
     webPreferences: {

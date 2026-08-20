@@ -17,6 +17,8 @@ import urllib.parse
 
 import instance
 
+from paths import ensure_dirs
+
 
 CONFIG_PATH = instance.config_path()
 CONTROL_PATH = instance.control_socket_path()
@@ -511,6 +513,7 @@ class SecureChainProxy:
 
 
 def main() -> None:
+    ensure_dirs()
     with open(CONFIG_PATH, encoding="utf-8") as config_file:
         config = json.load(config_file)
     SecureChainProxy(config).serve()

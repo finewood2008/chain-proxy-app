@@ -1,0 +1,57 @@
+# Mihomo (Clash Meta) configuration for Centaur-superdoor — first-hop transit.
+#
+# The residential proxy (second hop) is NOT directly reachable; it must be
+# reached through a transit line (Japan IEPL 专线). Mihomo exposes a local
+# SOCKS5 inbound on 127.0.0.1:17897 that Centaur-superdoor uses as its first
+# hop, and routes the residential proxy host through the transit node.
+#
+# This file starts Mihomo successfully with a PLACEHOLDER node. Replace the
+# placeholder below with your real transit node, or switch to a subscription
+# (Option B) and delete the placeholder node.
+
+# Local inbound that Centaur-superdoor connects to (first hop).
+mixed-port: 17897
+bind-address: 127.0.0.1
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+
+# ── Option A: direct transit node (Japan IEPL) ─────────────────────────────
+# Replace these placeholder values with your real node. Supported types:
+# ss / vmess / vless / trojan / hysteria2 / etc.
+proxies:
+  - name: "japan-iepl"
+    type: ss
+    server: "your-transit-host.example.com"
+    port: 8388
+    cipher: "aes-256-gcm"
+    password: "your-password"
+
+# ── Option B: subscription URL ─────────────────────────────────────────────
+# If you use a subscription instead, uncomment this block, fill in the URL,
+# switch the proxy-group to `use: [iepl]`, and delete the placeholder node
+# above.
+#
+# proxy-providers:
+#   iepl:
+#     type: http
+#     url: "PASTE_YOUR_SUBSCRIPTION_URL"
+#     interval: 86400
+#     path: ./providers/iepl.yaml
+#     health-check:
+#       enable: true
+#       url: https://www.gstatic.com/generate_204
+#       interval: 300
+
+proxy-groups:
+  - name: TRANSIT
+    type: select
+    proxies:
+      - "japan-iepl"
+
+rules:
+  # Route EVERYTHING through the transit node; the residential proxy is the
+  # final hop and the fail-closed bridge verifies the true exit IP.
+  - MATCH,TRANSIT

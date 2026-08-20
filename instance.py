@@ -21,6 +21,8 @@ import os
 import pwd
 from pathlib import Path
 
+import paths
+
 
 def instance_name() -> str:
     return os.environ.get("SUPERDOOR_INSTANCE", "").strip()
@@ -44,8 +46,27 @@ def _child(base: Path, name: str) -> Path:
     return base / inst / name if inst else base / name
 
 
+def _config_base() -> Path:
+    """Platform-aware config base, rooted at the real passwd home.
+
+    Reuses ``paths.IS_MACOS`` for the layout (macOS Library container vs Linux
+    XDG), but keeps the passwd-based home so account isolation (which rewrites
+    ``$HOME``) never redirects Superdoor's own config/state paths.
+    """
+    if paths.IS_MACOS:
+        return home() / "Library" / "Application Support" / "Centaur-superdoor"
+    return home() / ".config" / "chain-proxy"
+
+
+def _state_base() -> Path:
+    """Platform-aware state base, rooted at the real passwd home."""
+    if paths.IS_MACOS:
+        return _config_base() / "state"
+    return home() / ".local" / "state" / "chain-proxy"
+
+
 def config_dir() -> Path:
-    return _child(home() / ".config" / "chain-proxy", "")
+    return _child(_config_base(), "")
 
 
 def config_path() -> Path:
@@ -57,7 +78,7 @@ def profiles_path() -> Path:
 
 
 def state_dir() -> Path:
-    return _child(home() / ".local" / "state" / "chain-proxy", "")
+    return _child(_state_base(), "")
 
 
 def proxy_socket_path() -> Path:

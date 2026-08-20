@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+
+exec "$HOME/.local/bin/claude-safe-run" code "$@"

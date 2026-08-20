@@ -1,0 +1,53 @@
+#!/bin/bash
+set -euo pipefail
+
+NAME="${1:-}"
+
+if [[ -z "$NAME" ]]; then
+  echo "usage: superdoor-remove-instance <name>" >&2
+  echo "  example: superdoor-remove-instance alice" >&2
+  exit 2
+fi
+if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+  echo "error: name must match [a-zA-Z0-9_-]+" >&2
+  exit 2
+fi
+
+REAL_HOME="$(python3 -c 'import pwd,os; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+CONFIG_DIR="$REAL_HOME/.config/chain-proxy/$NAME"
+STATE_DIR="$REAL_HOME/.local/state/chain-proxy/$NAME"
+ACCOUNT_HOME="$REAL_HOME/.superdoor/$NAME"
+SYSTEMD_DIR="$REAL_HOME/.config/systemd/user"
+ENGINE_UNIT="chain-proxy-$NAME.service"
+MANAGER_UNIT="chain-proxy-manager-$NAME.service"
+
+# 确认目标存在
+EXISTS=0
+[[ -e "$CONFIG_DIR" ]] && EXISTS=1
+[[ -e "$SYSTEMD_DIR/$ENGINE_UNIT" ]] && EXISTS=1
+if [[ "$EXISTS" -eq 0 ]]; then
+  echo "error: instance '$NAME' does not exist" >&2
+  exit 1
+fi
+
+# 停服务
+systemctl --user stop "$ENGINE_UNIT" 2>/dev/null || true
+systemctl --user stop "$MANAGER_UNIT" 2>/dev/null || true
+systemctl --user disable "$ENGINE_UNIT" 2>/dev/null || true
+systemctl --user disable "$MANAGER_UNIT" 2>/dev/null || true
+
+# 删除 unit 文件
+rm -f "$SYSTEMD_DIR/$ENGINE_UNIT" "$SYSTEMD_DIR/$MANAGER_UNIT"
+systemctl --user daemon-reload
+
+# 删除数据目录
+rm -rf "$CONFIG_DIR" "$STATE_DIR" "$ACCOUNT_HOME"
+# 删除 wrapper（若不存在则忽略）
+rm -f "$REAL_HOME/.local/bin/claude-$NAME" "$REAL_HOME/.local/bin/claude-$NAME-browser"
+
+echo "=== 实例 '$NAME' 已删除 ==="
+echo "  已停止并删除 unit : $ENGINE_UNIT / $MANAGER_UNIT"
+echo "  已删除配置目录    : $CONFIG_DIR"
+echo "  已删除状态目录    : $STATE_DIR"
+echo "  已删除账号 HOME   : $ACCOUNT_HOME"
+echo "  已删除入口脚本    : claude-$NAME / claude-$NAME-browser"

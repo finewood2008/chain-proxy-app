@@ -10,10 +10,12 @@ import subprocess
 import sys
 import threading
 
+import instance
 
-PROXY_SOCKET = os.path.expanduser("~/.local/state/chain-proxy/proxy.sock")
+
+PROXY_SOCKET = str(instance.proxy_socket_path())
 LOCAL_PROXY = ("127.0.0.1", 11080)
-MANAGER_SOCKET = os.path.expanduser("~/.local/state/chain-proxy/manager.sock")
+MANAGER_SOCKET = str(instance.manager_socket_path())
 LOCAL_MANAGER = ("127.0.0.1", 18531)
 
 

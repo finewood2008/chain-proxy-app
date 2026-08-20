@@ -1,0 +1,184 @@
+#!/bin/bash
+set -euo pipefail
+
+NAME="${1:-}"
+ENGINE_PORT="${2:-}"
+MANAGER_PORT="${3:-}"
+
+if [[ -z "$NAME" ]]; then
+  echo "usage: superdoor-add-instance <name> [engine_port] [manager_port]" >&2
+  echo "  端口不填则自动分配空闲端口。" >&2
+  echo "  example: superdoor-add-instance alice" >&2
+  exit 2
+fi
+
+if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+  echo "error: name must match [a-zA-Z0-9_-]+" >&2
+  exit 2
+fi
+
+REAL_HOME="$(python3 -c 'import pwd,os; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+APP_DIR="${SUPERDOOR_APP_DIR:-$REAL_HOME/项目/chain-proxy-app}"
+CFG_ROOT="$REAL_HOME/.config/chain-proxy"
+CONFIG_DIR="$CFG_ROOT/$NAME"
+STATE_DIR="$REAL_HOME/.local/state/chain-proxy/$NAME"
+ACCOUNT_HOME="$REAL_HOME/.superdoor/$NAME/home"
+SYSTEMD_DIR="$REAL_HOME/.config/systemd/user"
+
+# 端口是否空闲：不在监听中、未被任何实例的 config.json / unit 占用。
+is_port_free() {
+  local port="$1"
+  ss -tln 2>/dev/null | awk '{print $4}' | grep -qE ":$port$" && return 1
+  grep -rsl "\"port\": $port" "$CFG_ROOT" 2>/dev/null | grep -q . && return 1
+  grep -rsl "SUPERDOOR_MANAGER_PORT=$port" "$SYSTEMD_DIR" 2>/dev/null | grep -q . && return 1
+  return 0
+}
+
+# 从 base 起找一个空闲端口。
+find_free_port() {
+  local base="$1"
+  local port="$base"
+  while (( port <= base + 500 )); do
+    if is_port_free "$port"; then
+      echo "$port"
+      return 0
+    fi
+    port=$((port + 1))
+  done
+  echo "error: no free port from $base" >&2
+  return 1
+}
+
+# 自动分配未指定的端口（引擎从 11080 起，管理从 8531 起）。
+if [[ -z "$ENGINE_PORT" ]]; then
+  ENGINE_PORT="$(find_free_port 11080)" || exit 1
+fi
+if [[ -z "$MANAGER_PORT" ]]; then
+  MANAGER_PORT="$(find_free_port 8531)" || exit 1
+fi
+
+if [[ ! "$ENGINE_PORT" =~ ^[0-9]+$ ]] || (( ENGINE_PORT < 1 || ENGINE_PORT > 65535 )); then
+  echo "error: invalid engine_port" >&2
+  exit 2
+fi
+if [[ ! "$MANAGER_PORT" =~ ^[0-9]+$ ]] || (( MANAGER_PORT < 1 || MANAGER_PORT > 65535 )); then
+  echo "error: invalid manager_port" >&2
+  exit 2
+fi
+
+# 手动指定的端口若被占用，直接报错（不静默改端口）。
+for p in "$ENGINE_PORT" "$MANAGER_PORT"; do
+  if ! is_port_free "$p"; then
+    echo "error: port $p is already in use or assigned" >&2
+    exit 1
+  fi
+done
+if [[ -e "$CONFIG_DIR" ]] || [[ -e "$SYSTEMD_DIR/chain-proxy-$NAME.service" ]]; then
+  echo "error: instance '$NAME' already exists" >&2
+  exit 1
+fi
+
+mkdir -p "$CONFIG_DIR" "$STATE_DIR" "$ACCOUNT_HOME"
+chmod 700 "$CONFIG_DIR" "$STATE_DIR" "$ACCOUNT_HOME"
+
+# config.json 骨架：engine 启动所需，出口验证会 fail-closed 阻断，直到导入真实 profile。
+python3 - "$CONFIG_DIR/config.json" "$ENGINE_PORT" <<'PY'
+import json, os, sys
+path, port = sys.argv[1], int(sys.argv[2])
+skeleton = {
+    "listen": {"host": "127.77.0.1", "port": port, "protocol": "socks5+http-connect"},
+    "first_hop": {"type": "socks5", "host": "127.0.0.1", "port": 17897},
+    "second_hop": {"type": "socks5h", "host": "", "port": 0, "username": "", "password": ""},
+    "expected_exit": {"ip": "0.0.0.0", "country": "ZZ", "asn": 1, "timezone": "UTC", "fail_closed": True},
+    "guard": {"interval_seconds": 5, "full_check_seconds": 300},
+    "dns": {"providers": [
+        {"host": "cloudflare-dns.com", "bootstrap_ip": "104.16.248.249", "path": "/dns-query?name={name}&type=A"},
+        {"host": "dns.google", "bootstrap_ip": "8.8.8.8", "path": "/resolve?name={name}&type=A"},
+    ]},
+}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(skeleton, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+os.chmod(path, 0o600)
+PY
+
+cat > "$SYSTEMD_DIR/chain-proxy-$NAME.service" <<UNIT
+[Unit]
+Description=Centaur-superdoor fail-closed service ($NAME)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=SUPERDOOR_INSTANCE=$NAME
+ExecStart=/usr/bin/python3 $APP_DIR/secure_proxy.py
+Restart=always
+RestartSec=3
+StandardOutput=append:$STATE_DIR/chain-proxy.log
+StandardError=append:$STATE_DIR/chain-proxy.log
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$STATE_DIR
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=default.target
+UNIT
+
+cat > "$SYSTEMD_DIR/chain-proxy-manager-$NAME.service" <<UNIT
+[Unit]
+Description=Centaur-superdoor manager ($NAME)
+After=chain-proxy-$NAME.service
+Wants=chain-proxy-$NAME.service
+
+[Service]
+Type=simple
+Environment=SUPERDOOR_INSTANCE=$NAME
+Environment=SUPERDOOR_MANAGER_PORT=$MANAGER_PORT
+ExecStart=/usr/bin/python3 $APP_DIR/manager_server.py
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$CONFIG_DIR $STATE_DIR
+
+[Install]
+WantedBy=default.target
+UNIT
+
+cat > "$REAL_HOME/.local/bin/claude-$NAME" <<WRAP
+#!/bin/bash
+export SUPERDOOR_INSTANCE=$NAME
+export SUPERDOOR_MANAGER_PORT=$MANAGER_PORT
+exec "$REAL_HOME/.local/bin/claude-safe-run" code "\$@"
+WRAP
+chmod 700 "$REAL_HOME/.local/bin/claude-$NAME"
+
+cat > "$REAL_HOME/.local/bin/claude-$NAME-browser" <<WRAP2
+#!/bin/bash
+export SUPERDOOR_INSTANCE=$NAME
+export SUPERDOOR_MANAGER_PORT=$MANAGER_PORT
+exec "$REAL_HOME/.local/bin/claude-chain-proxy-app.sh"
+WRAP2
+chmod 700 "$REAL_HOME/.local/bin/claude-$NAME-browser"
+
+systemctl --user daemon-reload
+
+echo "=== 实例 '$NAME' 已创建 ==="
+echo "  引擎端口    : 127.77.0.1:$ENGINE_PORT (自动分配)"
+echo "  管理端口    : 127.0.0.1:$MANAGER_PORT (自动分配)"
+echo "  引擎 unit   : chain-proxy-$NAME.service"
+echo "  管理 unit   : chain-proxy-manager-$NAME.service"
+echo "  账号 HOME   : $ACCOUNT_HOME"
+echo "  配置目录    : $CONFIG_DIR"
+echo "  CLI 入口    : claude-$NAME"
+echo "  浏览器入口  : claude-$NAME-browser"
+echo
+echo "下一步："
+echo "  1) systemctl --user start chain-proxy-manager-$NAME.service"
+echo "  2) 打开 http://127.0.0.1:$MANAGER_PORT/ 导入住宅代理（粘贴 curl 命令）"
+echo "  3) claude-$NAME   # 首次运行会引导登录该实例的 Claude 账号"

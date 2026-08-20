@@ -15,10 +15,12 @@ import threading
 import time
 import urllib.parse
 
+import instance
 
-CONFIG_PATH = os.path.expanduser("~/.config/chain-proxy/config.json")
-CONTROL_PATH = os.path.expanduser("~/.local/state/chain-proxy/control.sock")
-PROXY_SOCKET_PATH = os.path.expanduser("~/.local/state/chain-proxy/proxy.sock")
+
+CONFIG_PATH = instance.config_path()
+CONTROL_PATH = instance.control_socket_path()
+PROXY_SOCKET_PATH = instance.proxy_socket_path()
 MAX_HEADER = 64 * 1024
 MAX_HTTP_BODY = 1024 * 1024
 
@@ -453,13 +455,13 @@ class SecureChainProxy:
                 pass
 
     def control_loop(self) -> None:
-        os.makedirs(os.path.dirname(CONTROL_PATH), mode=0o700, exist_ok=True)
+        os.makedirs(CONTROL_PATH.parent, mode=0o700, exist_ok=True)
         try:
             os.unlink(CONTROL_PATH)
         except FileNotFoundError:
             pass
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        server.bind(CONTROL_PATH)
+        server.bind(str(CONTROL_PATH))
         os.chmod(CONTROL_PATH, 0o600)
         server.listen(8)
         while not self.stop_event.is_set():
@@ -487,7 +489,7 @@ class SecureChainProxy:
         except FileNotFoundError:
             pass
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        server.bind(PROXY_SOCKET_PATH)
+        server.bind(str(PROXY_SOCKET_PATH))
         os.chmod(PROXY_SOCKET_PATH, 0o600)
         server.listen(128)
         while not self.stop_event.is_set():

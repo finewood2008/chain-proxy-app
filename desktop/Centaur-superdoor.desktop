@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Centaur-superdoor
+Name[en]=Centaur-superdoor
+Comment=Secure browser with verified residential egress
+Exec=/home/user/.local/bin/claude-chain-proxy-app.sh
+TryExec=/home/user/.local/bin/claude-chain-proxy-app.sh
+Icon=web-browser
+Terminal=false
+Type=Application
+Categories=Network;
+StartupNotify=true
+StartupWMClass=centaur-superdoor

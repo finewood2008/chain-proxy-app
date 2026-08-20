@@ -6,8 +6,12 @@ import os
 import socket
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-SOCKET_PATH = os.path.expanduser("~/.local/state/chain-proxy/control.sock")
+import instance
+
+
+SOCKET_PATH = str(instance.control_socket_path())
 
 
 def main() -> int:

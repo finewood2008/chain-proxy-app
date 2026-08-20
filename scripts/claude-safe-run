@@ -1,0 +1,148 @@
+#!/bin/bash
+set -euo pipefail
+
+MODE="${1:-}"
+if [[ -z "$MODE" ]]; then
+  echo "usage: claude-safe-run {code|desktop|browser} [args...]" >&2
+  exit 2
+fi
+shift
+
+# ---- per-instance resolution -------------------------------------------------
+# SUPERDOOR_INSTANCE is exported by the per-account wrapper (e.g. claude-alice).
+INSTANCE="${SUPERDOOR_INSTANCE:-}"
+REAL_HOME="$(python3 -c 'import pwd,os; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+
+if [[ -n "$INSTANCE" ]]; then
+  CONFIG_DIR="$REAL_HOME/.config/chain-proxy/$INSTANCE"
+  STATE_DIR="$REAL_HOME/.local/state/chain-proxy/$INSTANCE"
+  ENGINE_UNIT="chain-proxy-$INSTANCE.service"
+  ACCOUNT_HOME="$REAL_HOME/.superdoor/$INSTANCE/home"
+  ELECTRON_PROFILE="$REAL_HOME/.local/share/claude-chain-proxy-electron-$INSTANCE"
+  ELECTRON_RUNTIME="$STATE_DIR/electron-runtime"
+else
+  CONFIG_DIR="$REAL_HOME/.config/chain-proxy"
+  STATE_DIR="$REAL_HOME/.local/state/chain-proxy"
+  ENGINE_UNIT="chain-proxy.service"
+  ACCOUNT_HOME="$REAL_HOME"
+  ELECTRON_PROFILE="$REAL_HOME/.local/share/claude-chain-proxy-electron"
+  ELECTRON_RUNTIME="$STATE_DIR/electron-runtime"
+fi
+
+CLAUDE_PROXY_CONFIG="$CONFIG_DIR/config.json"
+ENGINE_HOST="$(jq -r '.listen.host // "127.77.0.1"' "$CLAUDE_PROXY_CONFIG" 2>/dev/null || echo '127.77.0.1')"
+ENGINE_PORT="$(jq -r '.listen.port // 11080' "$CLAUDE_PROXY_CONFIG" 2>/dev/null || echo '11080')"
+
+CLAUDE_EXE="$REAL_HOME/.local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+APP_DIR="${SUPERDOOR_APP_DIR:-$REAL_HOME/项目/chain-proxy-app}"
+ELECTRON_BIN="$APP_DIR/node_modules/.bin/electron"
+SAFE_TOOLS="$REAL_HOME/.local/lib/claude-safe-tools"
+CTL="$REAL_HOME/.local/bin/chain-proxyctl"
+
+# ---- guard: start engine + verify fixed exit ---------------------------------
+if ! systemctl --user start "$ENGINE_UNIT"; then
+  notify-send -u critical "Centaur-superdoor" "代理守卫启动失败，Claude 已阻断。" 2>/dev/null || true
+  echo "Claude blocked: proxy service failed to start" >&2
+  exit 1
+fi
+if ! "$CTL" verify >/dev/null; then
+  notify-send -u critical "Centaur-superdoor" "住宅出口未通过固定 IP 验证，Claude 已阻断。" 2>/dev/null || true
+  echo "Claude blocked: fixed residential exit verification failed" >&2
+  exit 1
+fi
+
+chrony_clock_ok() {
+  chronyc -c tracking 2>/dev/null | awk -F, '$14 == "Normal" && $5 > -1 && $5 < 1 {ok=1} END {exit !ok}'
+}
+
+trusted_https_clock_ok() {
+  local headers date_header trusted_epoch local_epoch delta
+
+  # The bridge was verified above. A TLS-authenticated Date header through that
+  # exact bridge is a safe fallback while Chrony's privileged NTS refresh runs.
+  headers=$(curl --proxy "http://$ENGINE_HOST:$ENGINE_PORT" --connect-timeout 8 --max-time 20 \
+    -sS -D - -o /dev/null https://www.cloudflare.com/ 2>/dev/null) || return 1
+  date_header=$(printf '%s\n' "$headers" | awk 'tolower($1) == "date:" {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}')
+  trusted_epoch=$(date -d "$date_header" +%s 2>/dev/null) || return 1
+  local_epoch=$(date +%s)
+  [[ "$trusted_epoch" =~ ^[0-9]+$ && "$local_epoch" =~ ^[0-9]+$ ]] || return 1
+  delta=$((local_epoch - trusted_epoch))
+  (( delta < 0 )) && delta=$((-delta))
+  (( delta <= 60 ))
+}
+
+if command -v chronyc >/dev/null 2>&1 && ! chrony_clock_ok; then
+  if ! trusted_https_clock_ok; then
+    notify-send -u critical "Claude 安全出口" "系统时钟无法通过 Chrony 或安全 HTTPS 校验，已拒绝启动。" 2>/dev/null || true
+    echo "Claude blocked: system clock could not be verified" >&2
+    exit 1
+  fi
+fi
+
+CLAUDE_TZ=$(jq -r '.expected_exit.timezone // empty' "$CLAUDE_PROXY_CONFIG" 2>/dev/null || true)
+if [[ ! "$CLAUDE_TZ" =~ ^[A-Za-z0-9_+.-]+(/[A-Za-z0-9_+.-]+)+$ ]] || [[ ! -e "/usr/share/zoneinfo/$CLAUDE_TZ" ]]; then
+  notify-send -u critical "Centaur-superdoor" "当前配置的出口时区无效，已拒绝启动。" 2>/dev/null || true
+  echo "Claude blocked: invalid proxy timezone" >&2
+  exit 1
+fi
+export TZ="$CLAUDE_TZ"
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+export GTK_IM_MODULE="${GTK_IM_MODULE:-ibus}"
+export QT_IM_MODULE="${QT_IM_MODULE:-ibus}"
+export XMODIFIERS="${XMODIFIERS:-@im=ibus}"
+export HTTP_PROXY=http://127.0.0.1:11080
+export HTTPS_PROXY=http://127.0.0.1:11080
+export ALL_PROXY=socks5h://127.0.0.1:11080
+export http_proxy="$HTTP_PROXY"
+export https_proxy="$HTTPS_PROXY"
+export all_proxy="$ALL_PROXY"
+export NO_PROXY=
+export no_proxy=
+export BROWSER="$SAFE_TOOLS/xdg-open"
+export DEFAULT_BROWSER="$BROWSER"
+export PATH="$SAFE_TOOLS:$PATH"
+
+case "$MODE" in
+  code)
+    # Isolate the Claude Code login (~/.claude + ~/.claude.json) per account.
+    export HOME="$ACCOUNT_HOME"
+    # Block the host secret-service: the OAuth token then falls back to a file
+    # under ACCOUNT_HOME instead of the shared per-user keyring.
+    export SUPERDOOR_NO_DBUS=1
+    EXEC=("$CLAUDE_EXE" "$@")
+    ;;
+  desktop)
+    export HOME="$ACCOUNT_HOME"
+    EXEC=(/usr/lib/claude-desktop/claude-desktop
+      --no-sandbox
+      --ozone-platform=wayland
+      --proxy-server=socks5://127.0.0.1:11080
+      '--proxy-bypass-list=localhost;127.0.0.1;[::1]'
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]'
+      --disable-quic
+      --force-webrtc-ip-handling-policy=disable_non_proxied_udp
+      --disable-features=UseDnsHttpsSvcbAlpn
+      "$@")
+    ;;
+  browser)
+    # Electron session lives in the per-instance user-data-dir, so HOME stays
+    # untouched; the browser's account isolation comes from --user-data-dir.
+    if (( $# > 0 )); then
+      EXEC=("$@")
+    else
+      EXEC=("$ELECTRON_BIN"
+        --no-sandbox
+        --ozone-platform=wayland
+        --user-data-dir="$ELECTRON_PROFILE"
+        "$APP_DIR")
+    fi
+    ;;
+  *)
+    echo "unknown mode: $MODE" >&2
+    exit 2
+    ;;
+esac
+
+exec /usr/bin/python3 "$APP_DIR/claude_bwrap.py" \
+  /usr/bin/python3 "$APP_DIR/claude_sandbox.py" "${EXEC[@]}"

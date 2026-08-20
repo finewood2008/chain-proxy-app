@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Superdoor 多开管理
+Name[en]=Superdoor Instance Manager
+Comment=创建/打开/删除 Superdoor 账号实例
+Exec=/home/user/.local/bin/superdoor-instance-manager.sh
+Icon=web-browser
+Terminal=false
+Type=Application
+Categories=Network;
+StartupNotify=true

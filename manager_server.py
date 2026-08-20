@@ -18,13 +18,15 @@ from pathlib import Path
 
 from secure_proxy import SecureChainProxy
 
+import instance
+
 
 APP_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = Path.home() / ".config/chain-proxy/config.json"
-PROFILES_PATH = Path.home() / ".config/chain-proxy/profiles.json"
-CONTROL_PATH = Path.home() / ".local/state/chain-proxy/control.sock"
-MANAGER_SOCKET_PATH = Path.home() / ".local/state/chain-proxy/manager.sock"
-PORT = 8531
+CONFIG_PATH = instance.config_path()
+PROFILES_PATH = instance.profiles_path()
+CONTROL_PATH = instance.control_socket_path()
+MANAGER_SOCKET_PATH = instance.manager_socket_path()
+PORT = instance.manager_port()
 MAX_REQUEST_BODY = 64 * 1024
 MAX_IMPORT_COMMAND = 4096
 PROFILE_LOCK = threading.Lock()
@@ -59,8 +61,8 @@ APP_SPECS = {
     },
     "browser": {
         "name": "Centaur-superdoor 浏览器",
-        "match": "--user-data-dir=/home/user/.local/share/claude-chain-proxy-electron",
-        "wrapper_match": "--user-data-dir=/home/user/.local/share/claude-chain-proxy-electron",
+        "match": f"--user-data-dir={instance.electron_profile_dir()}",
+        "wrapper_match": f"--user-data-dir={instance.electron_profile_dir()}",
         "proxy_kind": "argument",
     },
 }
@@ -432,7 +434,7 @@ def active_config(profile: dict) -> dict:
 
 def restart_proxy_and_verify() -> dict:
     result = subprocess.run(
-        ["systemctl", "--user", "restart", "chain-proxy.service"],
+        ["systemctl", "--user", "restart", instance.engine_service()],
         capture_output=True,
         text=True,
         timeout=15,
@@ -707,7 +709,7 @@ def dashboard_status() -> dict:
         key: app_status(spec, host_namespace)
         for key, spec in APP_SPECS.items()
     }
-    service = systemctl_properties("chain-proxy.service")
+    service = systemctl_properties(instance.engine_service())
     first_hop_ready = port_open(
         str(first_hop.get("host", "127.0.0.1")), int(first_hop.get("port", 17897))
     )
